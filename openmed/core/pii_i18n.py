@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import re
 from datetime import date
+from importlib import resources
 from typing import Dict, List, Optional, Set
 
 from .anonymizer.providers.clinical_ids import (
@@ -58,6 +59,10 @@ SUPPORTED_LANGUAGES: Set[str] = {
 # Languages with validator-backed national-ID coverage but no bundled default
 # PII model or full language pack yet.
 NATIONAL_ID_ONLY_LANGUAGES: Set[str] = {"pl", "lv", "sk", "ms", "tl", "da"}
+
+# Languages with deterministic recognizer assists but no bundled default PII
+# model or full language pack yet.
+PATTERN_ONLY_LANGUAGES: Set[str] = {"zh"}
 
 LANGUAGE_NAMES: Dict[str, str] = {
     "en": "English",
@@ -118,6 +123,44 @@ DEFAULT_PII_MODELS: Dict[str, str] = {
     "ko": "OpenMed/OpenMed-PII-Korean-NomicMed-Large-395M-v1",
     "ro": "OpenMed/privacy-filter-multilingual",
 }
+
+
+# ---------------------------------------------------------------------------
+# Chinese personal-name assist data
+# ---------------------------------------------------------------------------
+
+_CHINESE_SURNAME_RESOURCE = "data/chinese_surnames.txt"
+_HAN_CHARACTER_CLASS = "\u3400-\u4dbf\u4e00-\u9fff"
+
+
+def _load_chinese_surnames() -> frozenset[str]:
+    """Load the packaged public-domain/CC0 Chinese surname gazetteer."""
+
+    resource = resources.files("openmed.clinical").joinpath(_CHINESE_SURNAME_RESOURCE)
+    with resource.open("r", encoding="utf-8") as handle:
+        surnames = {
+            line.strip()
+            for line in handle
+            if line.strip() and not line.lstrip().startswith("#")
+        }
+    if not surnames or any(
+        re.fullmatch(rf"[{_HAN_CHARACTER_CLASS}]{{1,2}}", surname) is None
+        for surname in surnames
+    ):
+        raise RuntimeError("invalid packaged Chinese surname gazetteer")
+    return frozenset(surnames)
+
+
+CHINESE_SURNAMES = _load_chinese_surnames()
+"""Permissively licensed Chinese surname vocabulary with no patient data."""
+
+CHINESE_COMPOUND_SURNAMES = frozenset(
+    surname for surname in CHINESE_SURNAMES if len(surname) == 2
+)
+"""Common two-character Chinese surnames, such as ``欧阳`` and ``司马``."""
+
+CHINESE_SINGLE_SURNAMES = CHINESE_SURNAMES - CHINESE_COMPOUND_SURNAMES
+"""Single-character Chinese surnames used by the name-recognition assist."""
 
 
 # ---------------------------------------------------------------------------
@@ -2773,6 +2816,48 @@ _JAPANESE_PII_PATTERNS: List[PIIPattern] = [
     ),
 ]
 
+_CHINESE_SURNAME_ALTERNATION = "|".join(
+    re.escape(surname)
+    for surname in sorted(CHINESE_SURNAMES, key=lambda value: (-len(value), value))
+)
+
+# Chinese names are contiguous, so ordinary ``\b`` boundaries cannot separate a
+# family name from surrounding Han text. The left side accepts either a true Han
+# boundary or a strong clinical/name-field cue; the right side accepts normal
+# punctuation/whitespace plus common clinical continuations. The latter makes
+# ``患者王伟今日复诊`` resolve to ``王伟`` rather than ``王伟今``.
+_CHINESE_NAME_LEFT_BOUNDARY = (
+    rf"(?:(?<![{_HAN_CHARACTER_CLASS}])|(?<=患者)|(?<=病人)|(?<=病患)|"
+    r"(?<=姓名为)|(?<=姓名是)|(?<=姓名：)|(?<=姓名:))"
+)
+_CHINESE_NAME_RIGHT_BOUNDARY = (
+    rf"(?=$|[^{_HAN_CHARACTER_CLASS}]|今日|因|于|来|现|复诊|就诊|主诉|"
+    r"报告|表示|诉|接受|返回)"
+)
+
+_CHINESE_PII_PATTERNS: List[PIIPattern] = [
+    PIIPattern(
+        _CHINESE_NAME_LEFT_BOUNDARY
+        + rf"(?:{_CHINESE_SURNAME_ALTERNATION})"
+        + rf"[{_HAN_CHARACTER_CLASS}]{{1,2}}"
+        + _CHINESE_NAME_RIGHT_BOUNDARY,
+        "person",
+        priority=12,
+        flags=0,
+        base_score=0.75,
+        context_words=[
+            "患者",
+            "病人",
+            "病患",
+            "姓名",
+            "就诊者",
+            "联系人",
+            "家属",
+        ],
+        context_boost=0.2,
+    ),
+]
+
 _TURKISH_PII_PATTERNS: List[PIIPattern] = [
     PIIPattern(
         r"\b\d{1,2}[./-]\d{1,2}[./-]\d{2,4}\b",
@@ -3832,6 +3917,7 @@ LANGUAGE_PII_PATTERNS: Dict[str, List[PIIPattern]] = {
     "ar": _ARABIC_PII_PATTERNS,
     "he": _HEBREW_PII_PATTERNS,
     "ja": _JAPANESE_PII_PATTERNS,
+    "zh": _CHINESE_PII_PATTERNS,
     "tr": _TURKISH_PII_PATTERNS,
     "id": _INDONESIAN_PII_PATTERNS,
     "th": _THAI_PII_PATTERNS,
@@ -4392,7 +4478,8 @@ def get_patterns_for_language(lang: str, locale: str | None = None) -> List[PIIP
         lang: ISO 639-1 language code, optionally with a region suffix for
             pattern lookup. Model-backed languages are listed in
             :data:`SUPPORTED_LANGUAGES`; national-ID-only languages are listed
-            in :data:`NATIONAL_ID_ONLY_LANGUAGES`.
+            in :data:`NATIONAL_ID_ONLY_LANGUAGES`; deterministic-assist-only
+            languages are listed in :data:`PATTERN_ONLY_LANGUAGES`.
         locale: Optional locale override (for example, ``"en_GB"``) whose
             locale-specific deterministic patterns should also be active.
 
@@ -4402,7 +4489,9 @@ def get_patterns_for_language(lang: str, locale: str | None = None) -> List[PIIP
     Raises:
         ValueError: If the language is not supported
     """
-    supported_pattern_languages = SUPPORTED_LANGUAGES | NATIONAL_ID_ONLY_LANGUAGES
+    supported_pattern_languages = (
+        SUPPORTED_LANGUAGES | NATIONAL_ID_ONLY_LANGUAGES | PATTERN_ONLY_LANGUAGES
+    )
     base_lang = _normalize_pattern_language(lang)
     if base_lang not in supported_pattern_languages:
         raise ValueError(
