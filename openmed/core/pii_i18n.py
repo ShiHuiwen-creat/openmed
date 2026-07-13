@@ -55,6 +55,24 @@ SUPPORTED_LANGUAGES: Set[str] = {
     "ro",
 }
 
+# Languages surfaced by script routing before a bundled default PII model or
+# complete language pack is available. Callers must supply their own model for
+# these codes; keeping them separate from SUPPORTED_LANGUAGES prevents OpenMed
+# from advertising model support that it does not ship yet.
+USER_SUPPLIED_MODEL_LANGUAGES: Set[str] = {
+    "as",
+    "bn",
+    "gu",
+    "kn",
+    "ml",
+    "mr",
+    "ne",
+    "or",
+    "pa",
+    "ta",
+    "ur",
+}
+
 # Languages with validator-backed national-ID coverage but no bundled default
 # PII model or full language pack yet.
 NATIONAL_ID_ONLY_LANGUAGES: Set[str] = {"pl", "lv", "sk", "ms", "tl", "da"}
