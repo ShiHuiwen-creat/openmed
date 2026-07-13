@@ -3,32 +3,18 @@
 import gc
 import logging
 from collections.abc import Mapping
+from importlib import import_module
+from importlib.util import find_spec
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Dict, List, Optional, Tuple, Union
 
 logger = logging.getLogger(__name__)
 
-try:
-    from transformers import (
-        AutoConfig,
-        AutoModelForTokenClassification,
-        AutoTokenizer,
-        pipeline,
-    )
-
-    HF_AVAILABLE = True
-except (ImportError, OSError) as e:
-    HF_AVAILABLE = False
-    logger.warning(
-        "HuggingFace transformers could not be imported (%s). "
-        "Install with: pip install transformers",
-        e,
-    )
-
-    AutoTokenizer = None  # type: ignore[assignment]
-    AutoModelForTokenClassification = None  # type: ignore[assignment]
-    AutoConfig = None  # type: ignore[assignment]
-    pipeline = None  # type: ignore[assignment]
+HF_AVAILABLE = find_spec("transformers") is not None
+AutoConfig: Any = None
+AutoModelForTokenClassification: Any = None
+AutoTokenizer: Any = None
+pipeline: Any = None
 
 if TYPE_CHECKING:
     from .config import OpenMedConfig
@@ -49,6 +35,26 @@ from .offline import (
     is_local_only,
     network_blocked_if_offline,
 )
+
+
+def _transformers_component(name: str) -> Any:
+    component = globals()[name]
+    if component is not None:
+        return component
+    if not HF_AVAILABLE:
+        raise ImportError(
+            "HuggingFace transformers is required. "
+            "Install with: pip install transformers"
+        )
+    try:
+        component = getattr(import_module("transformers"), name)
+    except (ImportError, OSError) as exc:
+        raise ImportError(
+            "HuggingFace transformers could not be imported. "
+            "Install with: pip install transformers"
+        ) from exc
+    globals()[name] = component
+    return component
 
 
 class ModelLoader:
@@ -132,6 +138,9 @@ class ModelLoader:
 
         try:
             logger.info("Loading model: %s", full_model_name)
+            auto_config = _transformers_component("AutoConfig")
+            auto_model = _transformers_component("AutoModelForTokenClassification")
+            auto_tokenizer = _transformers_component("AutoTokenizer")
 
             auth_kwargs = self._hub_auth_kwargs()
             local_loading_kwargs = self._local_loading_kwargs(full_model_name, kwargs)
@@ -150,7 +159,7 @@ class ModelLoader:
             )
 
             # Load config first to verify it's a token classification model
-            config = AutoConfig.from_pretrained(
+            config = auto_config.from_pretrained(
                 full_model_name,
                 cache_dir=self.config.cache_dir,
                 **pretrained_kwargs,
@@ -174,7 +183,7 @@ class ModelLoader:
             # Load tokenizer
             tokenizer = get_tokenizer_with_loader(
                 full_model_name,
-                AutoTokenizer.from_pretrained,
+                auto_tokenizer.from_pretrained,
                 refresh_cache=force_reload,
                 cache_dir=self.config.cache_dir,
                 **pretrained_kwargs,
@@ -192,7 +201,7 @@ class ModelLoader:
             model_uses_quantization = (
                 model_kwargs.get("quantization_config") is not None
             )
-            model = AutoModelForTokenClassification.from_pretrained(
+            model = auto_model.from_pretrained(
                 full_model_name,
                 cache_dir=self.config.cache_dir,
                 **model_kwargs,
@@ -300,6 +309,7 @@ class ModelLoader:
 
         model_kwargs: Dict[str, Any] = {}
         try:
+            pipeline_factory = _transformers_component("pipeline")
             # Create pipeline directly with model name for better caching
             pipeline_device = kwargs.get("device", self._get_device_id())
             pipeline_kwargs = {
@@ -343,7 +353,7 @@ class ModelLoader:
                 self.config,
                 local_only=effective_local_only,
             ):
-                ner_pipeline = pipeline(task, **pipeline_kwargs)
+                ner_pipeline = pipeline_factory(task, **pipeline_kwargs)
             self._pipelines[cache_key] = ner_pipeline
 
             logger.info("Created pipeline for %s", full_model_name)
@@ -371,7 +381,7 @@ class ModelLoader:
                 if aggregation_strategy is not None:
                     fallback_kwargs["aggregation_strategy"] = aggregation_strategy
 
-                ner_pipeline = pipeline(
+                ner_pipeline = pipeline_factory(
                     task,
                     model=model_data["model"],
                     tokenizer=model_data["tokenizer"],
@@ -458,9 +468,10 @@ class ModelLoader:
 
         if tokenizer is None:
             try:
+                auto_tokenizer = _transformers_component("AutoTokenizer")
                 tokenizer = get_tokenizer_with_loader(
                     full_model_name,
-                    AutoTokenizer.from_pretrained,
+                    auto_tokenizer.from_pretrained,
                     cache_dir=self.config.cache_dir,
                     use_fast=True,
                     **pretrained_kwargs,
@@ -479,7 +490,8 @@ class ModelLoader:
                 return inferred
 
         try:
-            config = AutoConfig.from_pretrained(
+            auto_config = _transformers_component("AutoConfig")
+            config = auto_config.from_pretrained(
                 full_model_name,
                 cache_dir=self.config.cache_dir,
                 **pretrained_kwargs,

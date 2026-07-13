@@ -202,6 +202,14 @@ def test_convert_android_profile_emits_int8_and_runs_certification(
         "write_int8_recall_delta_report",
         fake_write_int8_recall_delta_report,
     )
+    monkeypatch.setattr(
+        module,
+        "convert_android_onnx_to_ort",
+        lambda *args, **kwargs: types.SimpleNamespace(
+            skipped=True,
+            ort_path=None,
+        ),
+    )
 
     result = module.convert(
         "OpenMed/test-model",
