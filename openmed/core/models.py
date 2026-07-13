@@ -8,27 +8,11 @@ from typing import TYPE_CHECKING, Any, Dict, List, Optional, Tuple, Union
 
 logger = logging.getLogger(__name__)
 
-try:
-    from transformers import (
-        AutoConfig,
-        AutoModelForTokenClassification,
-        AutoTokenizer,
-        pipeline,
-    )
-
-    HF_AVAILABLE = True
-except (ImportError, OSError) as e:
-    HF_AVAILABLE = False
-    logger.warning(
-        "HuggingFace transformers could not be imported (%s). "
-        "Install with: pip install transformers",
-        e,
-    )
-
-    AutoTokenizer = None  # type: ignore[assignment]
-    AutoModelForTokenClassification = None  # type: ignore[assignment]
-    AutoConfig = None  # type: ignore[assignment]
-    pipeline = None  # type: ignore[assignment]
+AutoTokenizer: Any = None
+AutoModelForTokenClassification: Any = None
+AutoConfig: Any = None
+pipeline: Any = None
+HF_AVAILABLE: bool | None = None
 
 if TYPE_CHECKING:
     from .config import OpenMedConfig
@@ -51,6 +35,47 @@ from .offline import (
 )
 
 
+def _load_huggingface_dependencies() -> bool:
+    """Load Transformers lazily when model-backed functionality is requested."""
+
+    global AutoConfig
+    global AutoModelForTokenClassification
+    global AutoTokenizer
+    global HF_AVAILABLE
+    global pipeline
+
+    if HF_AVAILABLE is not None:
+        return HF_AVAILABLE
+    try:
+        from transformers import (
+            AutoConfig as TransformersAutoConfig,
+        )
+        from transformers import (
+            AutoModelForTokenClassification as TransformersAutoModel,
+        )
+        from transformers import (
+            AutoTokenizer as TransformersAutoTokenizer,
+        )
+        from transformers import (
+            pipeline as transformers_pipeline,
+        )
+    except (ImportError, OSError) as exc:
+        HF_AVAILABLE = False
+        logger.warning(
+            "HuggingFace transformers could not be imported (%s). "
+            "Install with: pip install transformers",
+            exc,
+        )
+        return False
+
+    AutoConfig = TransformersAutoConfig
+    AutoModelForTokenClassification = TransformersAutoModel
+    AutoTokenizer = TransformersAutoTokenizer
+    pipeline = transformers_pipeline
+    HF_AVAILABLE = True
+    return True
+
+
 class ModelLoader:
     """Handles loading and managing OpenMed models from HuggingFace Hub."""
 
@@ -60,7 +85,7 @@ class ModelLoader:
         Args:
             config: OpenMed configuration. If None, uses global config.
         """
-        if not HF_AVAILABLE:
+        if not _load_huggingface_dependencies():
             raise ImportError(
                 "HuggingFace transformers is required. "
                 "Install with: pip install transformers"
