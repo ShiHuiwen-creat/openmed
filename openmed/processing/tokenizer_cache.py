@@ -4,14 +4,12 @@ from __future__ import annotations
 
 from collections import OrderedDict
 from collections.abc import Callable, Mapping
+from importlib import import_module
 from os import PathLike
 from threading import RLock
 from typing import Any
 
-try:
-    from transformers import AutoTokenizer
-except (ImportError, OSError):
-    AutoTokenizer = None  # type: ignore[assignment]
+AutoTokenizer: Any = None
 
 
 DEFAULT_TOKENIZER_CACHE_SIZE = 32
@@ -73,11 +71,15 @@ def clear_tokenizer_cache() -> None:
 
 
 def _default_tokenizer_loader() -> Callable[..., Any]:
+    global AutoTokenizer
     if AutoTokenizer is None:
-        raise ImportError(
-            "HuggingFace transformers is required to load tokenizers. "
-            "Install with: pip install transformers"
-        )
+        try:
+            AutoTokenizer = getattr(import_module("transformers"), "AutoTokenizer")
+        except (ImportError, OSError) as exc:
+            raise ImportError(
+                "HuggingFace transformers is required to load tokenizers. "
+                "Install with: pip install transformers"
+            ) from exc
     return AutoTokenizer.from_pretrained
 
 
