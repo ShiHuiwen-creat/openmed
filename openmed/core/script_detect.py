@@ -31,7 +31,7 @@ SUPPORTED_SCRIPTS = (
 SCRIPT_LANGUAGE_HINTS: dict[str, tuple[str, ...]] = {
     "Latin": ("en", "fr", "de", "it", "es", "nl", "pt", "tr"),
     "Arabic": ("ar",),
-    "Han": ("ja",),
+    "Han": ("zh", "ja"),
     "Hiragana/Katakana": ("ja",),
     "Hangul": ("ko",),
     "Cyrillic": ("en",),
