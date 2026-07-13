@@ -168,6 +168,7 @@ _LOCALE_ID_METHODS = {
     "nl_NL": "ssn",
     "en_IN": "aadhaar",
     "hi_IN": "aadhaar",
+    "zh_CN": "chinese_resident_id",
     "de_DE": "german_steuer_id",
     "en_US": "ssn",
     "en_GB": "nino",
@@ -212,7 +213,16 @@ def _gen_id_num(faker, original, *, locale):
         return mrz
     method = _LOCALE_ID_METHODS.get(locale)
     if method and hasattr(faker, method):
-        return getattr(faker, method)()
+        generate = getattr(faker, method)
+        if locale == "zh_CN":
+            from openmed.core.pii_i18n import validate_chinese_resident_id
+
+            for _ in range(10):
+                candidate = generate()
+                if candidate != original and validate_chinese_resident_id(candidate):
+                    return candidate
+            raise RuntimeError("could not generate a distinct Chinese Resident ID")
+        return generate()
     return preserve_id_pattern(original, rng=faker.random)
 
 

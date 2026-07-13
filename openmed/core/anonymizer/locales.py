@@ -95,6 +95,7 @@ NATIONAL_ID_PROVIDERS: Final[Mapping[str, tuple[str, str]]] = {
     "nl": ("nl_NL", "ssn"),  # BSN
     "hi": ("hi_IN", "aadhaar"),  # Aadhaar (Verhoeff)
     "te": ("en_IN", "aadhaar"),  # Aadhaar via approximate en_IN
+    "zh": ("zh_CN", "chinese_resident_id"),  # Resident ID (MOD 11-2)
     "pt": ("pt_BR", "cpf"),  # CPF (registered validators are Brazilian)
     "tr": ("tr_TR", "ssn"),  # TCKN
     "he": ("he_IL", "teudat_zehut"),  # Israeli Teudat Zehut

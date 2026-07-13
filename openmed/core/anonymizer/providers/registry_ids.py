@@ -29,6 +29,7 @@ from typing import Any, Callable
 
 from openmed.core.pii_i18n import (
     validate_aadhaar,
+    validate_chinese_resident_id,
     validate_czechoslovak_rodne_cislo,
     validate_danish_cpr,
     validate_dutch_bsn,
@@ -60,6 +61,7 @@ from .clinical_ids import (
     AustralianTFNProvider,
     BCPHNProvider,
     CanadianSINProvider,
+    ChineseResidentIdProvider,
     DanishCPRProvider,
     GermanSteuerIdProvider,
     IndonesianNIKProvider,
@@ -267,6 +269,13 @@ def _register_builtin_specs() -> None:
         validate=validate_aadhaar,
         faker_method="aadhaar",
         faker_provider=AadhaarProvider,
+    )
+    _register_aliases(
+        ("zh", "zh_CN", "cn"),
+        id_type="resident_id",
+        validate=validate_chinese_resident_id,
+        faker_method="chinese_resident_id",
+        faker_provider=ChineseResidentIdProvider,
     )
     _register_aliases(
         ("id", "id_ID"),
